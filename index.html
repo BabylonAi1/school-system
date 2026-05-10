@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام إدارة المدرسة</title>
+
+    <!-- خط Cairo -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="./style.css">
+
+    <!-- مكتبة GSAP لتحريك القائمة المتدرجة -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+</head>
+<body>
+
+    <!-- ============================================================ -->
+    <!-- خلفية معتمة لإغلاق الشريط الجانبي على الجوال -->
+    <!-- ============================================================ -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeSidebar()"></div>
+
+
+    <!-- ============================================================ -->
+    <!-- الشريط الجانبي (Slider Sidebar) - يمين الشاشة (RTL) -->
+    <!-- ============================================================ -->
+    <aside class="sidebar" id="sidebar">
+
+        <!-- ترويسة الشريط: الشعار + زر الإغلاق على الجوال -->
+        <div class="sidebar-header">
+            <div class="logo">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+                    <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+                </svg>
+                <span>مدرستي</span>
+            </div>
+            <button class="sidebar-close" onclick="closeSidebar()" aria-label="إغلاق">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- قائمة التنقل: كل عنصر له أيقونة + اسم -->
+        <nav class="sidebar-nav">
+
+            <button class="nav-item active" data-view="dashboard" onclick="setView('dashboard')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1"/>
+                </svg>
+                <span>لوحة المعلومات</span>
+            </button>
+
+            <button class="nav-item" data-view="students" onclick="setView('students')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+                <span>الطلاب</span>
+            </button>
+
+            <button class="nav-item" data-view="employees" onclick="setView('employees')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="7" width="20" height="14" rx="2"/>
+                    <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                </svg>
+                <span>الموظفون</span>
+            </button>
+
+            <button class="nav-item" data-view="classes" onclick="setView('classes')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 10 12 5 2 10l10 5 10-5z"/>
+                    <path d="M6 12v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>
+                </svg>
+                <span>الأقسام الدراسية</span>
+            </button>
+
+            <button class="nav-item" data-view="payments" onclick="setView('payments')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="6" width="20" height="13" rx="2"/>
+                    <circle cx="12" cy="12.5" r="2.5"/>
+                    <path d="M6 10v0M18 14v0"/>
+                </svg>
+                <span>الأقساط الشهرية</span>
+            </button>
+
+            <button class="nav-item" data-view="reports" onclick="setView('reports')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 3v18h18"/>
+                    <rect x="6" y="13" width="3" height="6"/>
+                    <rect x="11" y="9" width="3" height="10"/>
+                    <rect x="16" y="5" width="3" height="14"/>
+                </svg>
+                <span>التقارير</span>
+            </button>
+
+            <button class="nav-item" data-view="settings" onclick="setView('settings')">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+                <span>الإعدادات</span>
+            </button>
+
+        </nav>
+
+        <!-- ذيل الشريط: بطاقة معلومات صغيرة -->
+        <div class="sidebar-footer">
+            <div class="footer-card">
+                <span class="footer-version">v1.0</span>
+                <span class="footer-text">نظام مدرستي</span>
+            </div>
+        </div>
+    </aside>
+
+
+    <!-- ============================================================ -->
+    <!-- المنطقة الرئيسية: شريط علوي + المحتوى -->
+    <!-- ============================================================ -->
+    <div class="main-area">
+
+        <!-- شريط علوي: زر القائمة + بحث + إشعارات + بروفايل -->
+        <header class="topbar">
+            <button class="hamburger" onclick="toggleSidebar()" aria-label="القائمة">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="3" y1="6" x2="21" y2="6"/>
+                    <line x1="3" y1="12" x2="21" y2="12"/>
+                    <line x1="3" y1="18" x2="21" y2="18"/>
+                </svg>
+            </button>
+
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="7"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input type="text" placeholder="بحث في النظام...">
+            </div>
+
+            <div class="topbar-actions">
+                <!-- زر فتح القائمة المتدرجة (StaggeredMenu) -->
+                <button class="icon-btn sm-trigger-btn" id="smToggle" aria-label="القائمة المتدرجة" aria-expanded="false">
+                    <span class="sm-trigger-text" id="smTriggerText">قائمة</span>
+                    <span class="sm-icon" aria-hidden="true">
+                        <span class="sm-icon-line sm-icon-line-h"></span>
+                        <span class="sm-icon-line sm-icon-line-v"></span>
+                    </span>
+                </button>
+
+                <div class="profile">
+                    <div class="avatar">ح</div>
+                    <div class="profile-info">
+                        <span class="profile-name">حيدر</span>
+                        <span class="profile-role">المدير</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+
+        <!-- المحتوى -->
+        <main class="content">
+
+            <!-- ============================================================ -->
+            <!-- الصفحة الرئيسية تحتوي على كل العروض (views) -->
+            <!-- ============================================================ -->
+            <div class="container page" id="page-main">
+
+                <!-- ========== Dashboard View ========== -->
+                <div class="view" data-view="dashboard">
+                    <div class="view-title">
+                        <h2>لوحة المعلومات</h2>
+                        <p>نظرة عامة على حالة النظام</p>
+                    </div>
+
+                    <!-- بطاقات الإحصاءات -->
+                    <div class="stats-grid">
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon green">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                                    <circle cx="9" cy="7" r="4"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">إجمالي الطلاب</span>
+                                <span class="stat-value" id="statStudents">0</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon blue">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="2" y="7" width="20" height="14" rx="2"/>
+                                    <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">الموظفون</span>
+                                <span class="stat-value" id="statEmployees">0</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon purple">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="2" y="6" width="20" height="13" rx="2"/>
+                                    <circle cx="12" cy="12.5" r="2.5"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">إجمالي الأقساط</span>
+                                <span class="stat-value" id="statRevenue">0</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon red">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="10"/>
+                                    <line x1="12" y1="8" x2="12" y2="12"/>
+                                    <line x1="12" y1="16" x2="12.01" y2="16"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">أقساط متأخرة</span>
+                                <span class="stat-value" id="statOverdue">0</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- بطاقة ترحيبية -->
+                    <div class="form-section welcome-card">
+                        <h2>أهلاً بك في نظام مدرستي</h2>
+                        <p class="welcome-text">
+                            نظام احترافي لإدارة الطلاب والموظفين والأقساط الشهرية. استخدم القائمة الجانبية للتنقل بين الأقسام.
+                        </p>
+                        <div class="quick-actions">
+                            <button class="grade-btn" onclick="setView('students')">إدارة الطلاب</button>
+                            <button class="grade-btn" onclick="setView('payments')">عرض الأقساط</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========== Students View ========== -->
+                <div class="view" data-view="students" hidden>
+                    <div class="view-title">
+                        <h2>إدارة الطلاب</h2>
+                        <p>إضافة طلاب جدد وعرض القائمة الكاملة</p>
+                    </div>
+
+                    <!-- زر فتح نموذج إضافة طالب (بدلاً من النموذج الكبير) -->
+                    <button class="add-trigger-btn" onclick="openAddStudentModal()">
+                        <span class="add-icon" aria-hidden="true">+</span>
+                        <span>طالب جديد</span>
+                    </button>
+
+                    <div class="table-section">
+                        <h2>
+                            قائمة الطلاب
+                            <span class="count-badge" id="studentsCountBadge" title="عدد الطلاب الرئيسيين">0 طالب</span>
+                        </h2>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>الاسم</th>
+                                    <th>العمر</th>
+                                    <th>الصف</th>
+                                    <th>الشعبة</th>
+                                    <th>القسط الشهري</th>
+                                    <th>السلوك</th>
+                                    <th>إجراء</th>
+                                </tr>
+                            </thead>
+                            <tbody id="studentsTable">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- ========== Employees View ========== -->
+                <div class="view" data-view="employees" hidden>
+                    <div class="view-title">
+                        <h2>إدارة الموظفين</h2>
+                        <p>إضافة موظفين جدد ومتابعة رواتبهم</p>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>إضافة موظف جديد</h2>
+                        <input type="text" id="employeeName" placeholder="اسم الموظف">
+                        <input type="text" id="employeeJob" placeholder="المسمى الوظيفي">
+                        <input type="number" id="employeeSalary" placeholder="الراتب الشهري">
+                        <button onclick="addEmployee()">إضافة موظف</button>
+                    </div>
+
+                    <div class="table-section">
+                        <h2>قائمة الموظفين</h2>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>اسم الموظف</th>
+                                    <th>المسمى الوظيفي</th>
+                                    <th>الراتب الشهري</th>
+                                    <th>إجراء</th>
+                                </tr>
+                            </thead>
+                            <tbody id="employeesTable">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- ========== Classes View ========== -->
+                <div class="view" data-view="classes" hidden>
+                    <div class="view-title">
+                        <h2>الأقسام الدراسية</h2>
+                        <p>اختر مرحلة دراسية لإدارة شعبها وطلابها</p>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>المراحل المتوفرة</h2>
+                        <button class="grade-btn" data-tilt data-tilt-amp="14" data-tilt-scale="1.05" onclick="showSectionsMenu('الأول المتوسط')">الأول المتوسط</button>
+                        <button class="grade-btn" data-tilt data-tilt-amp="14" data-tilt-scale="1.05" onclick="showSectionsMenu('الثاني المتوسط')">الثاني المتوسط</button>
+                        <button class="grade-btn" data-tilt data-tilt-amp="14" data-tilt-scale="1.05" onclick="showSectionsMenu('الثالث المتوسط')">الثالث المتوسط</button>
+                    </div>
+                </div>
+
+                <!-- ========== Monthly Payments View ========== -->
+                <div class="view" data-view="payments" hidden>
+                    <div class="view-title">
+                        <h2>الأقساط الشهرية</h2>
+                        <p>متابعة حالة الأقساط لجميع الطلاب</p>
+                    </div>
+
+                    <div class="stats-grid">
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon green">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                                    <polyline points="22 4 12 14.01 9 11.01"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">أقساط سارية</span>
+                                <span class="stat-value" id="statActive">0</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon red">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="10"/>
+                                    <line x1="12" y1="6" x2="12" y2="13"/>
+                                    <line x1="12" y1="17" x2="12.01" y2="17"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">أقساط متأخرة</span>
+                                <span class="stat-value" id="statOverdue2">0</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon purple">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="12" y1="1" x2="12" y2="23"/>
+                                    <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">المجموع الشهري</span>
+                                <span class="stat-value" id="statRevenue2">0</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-card" data-tilt data-tilt-amp="10" data-tilt-scale="1.04">
+                            <div class="stat-icon blue">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                                </svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">متوسط القسط</span>
+                                <span class="stat-value" id="statAverage">0</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>الطلاب المتأخرون عن الدفع</h2>
+                        <div id="overdueList">
+                            <p class="empty">لا يوجد متأخرون حالياً</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========== Reports View ========== -->
+                <div class="view" data-view="reports" hidden>
+                    <div class="view-title">
+                        <h2>التقارير</h2>
+                        <p>ملخصات وإحصاءات سريعة</p>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>توزيع الطلاب حسب المرحلة</h2>
+                        <div id="reportsDistribution" class="reports-list">
+                            <!-- سيُملأ بالـ JS -->
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>الإحصاءات المالية</h2>
+                        <ul class="reports-stats">
+                            <li><span>إجمالي رواتب الموظفين الشهرية:</span><strong id="reportSalaries">0</strong></li>
+                            <li><span>إجمالي الأقساط المتوقعة شهرياً:</span><strong id="reportFees">0</strong></li>
+                            <li><span>صافي الميزانية الشهرية المتوقعة:</span><strong id="reportNet">0</strong></li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- ========== Settings View ========== -->
+                <div class="view" data-view="settings" hidden>
+                    <div class="view-title">
+                        <h2>الإعدادات</h2>
+                        <p>تخصيص النظام وإدارة البيانات</p>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>معلومات النظام</h2>
+                        <ul class="reports-stats">
+                            <li><span>إصدار النظام:</span><strong>v1.0</strong></li>
+                            <li><span>التخزين:</span><strong>محلي (localStorage)</strong></li>
+                            <li><span>اللغة:</span><strong>العربية</strong></li>
+                        </ul>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>إدارة البيانات</h2>
+                        <p class="welcome-text">
+                            هذا الإجراء سيحذف كل البيانات المخزنة محلياً (الطلاب، الموظفون، الأقسام) ولا يمكن التراجع.
+                        </p>
+                        <button class="delete-btn" style="width:100%; padding: 14px;" onclick="resetAllData()">إعادة تعيين كل البيانات</button>
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- ============================================================ -->
+            <!-- صفحة قائمة اختيار الشعبة (overlay) -->
+            <!-- ============================================================ -->
+            <div class="container page" id="page-sections" hidden>
+                <h1 id="grade-title">المرحلة</h1>
+                <div class="form-section">
+                    <h2>اختر الشعبة</h2>
+                    <div class="sections-grid">
+                        <button class="section-btn" onclick="openSection('أ')">شعبة أ</button>
+                        <button class="section-btn" onclick="openSection('ب')">شعبة ب</button>
+                        <button class="section-btn" onclick="openSection('ج')">شعبة ج</button>
+                        <button class="section-btn" onclick="openSection('د')">شعبة د</button>
+                        <button class="section-btn" onclick="openSection('هـ')">شعبة هـ</button>
+                        <button class="section-btn" onclick="openSection('و')">شعبة و</button>
+                    </div>
+                    <button class="back-btn" onclick="backToClasses()">رجوع</button>
+                </div>
+            </div>
+
+
+            <!-- ============================================================ -->
+            <!-- صفحة تفاصيل الشعبة -->
+            <!-- ============================================================ -->
+            <div class="container page" id="page-section-detail" hidden>
+                <h1 id="section-title">المرحلة - شعبة</h1>
+
+                <!-- زر فتح نموذج إضافة طالب (مع تعبئة المرحلة والشعبة تلقائياً) -->
+                <button class="add-trigger-btn" onclick="openAddStudentModalForSection()">
+                    <span class="add-icon" aria-hidden="true">+</span>
+                    <span>طالب جديد لهذه الشعبة</span>
+                </button>
+
+                <div class="table-section">
+                    <h2>
+                        قائمة الطلاب
+                        <span class="count-badge" id="intermediateCountBadge" title="عدد الطلاب في هذه الشعبة">0 طالب</span>
+                    </h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>الاسم</th>
+                                <th>العمر</th>
+                                <th>القسط</th>
+                                <th>السلوك</th>
+                                <th>إجراء</th>
+                            </tr>
+                        </thead>
+                        <tbody id="intermediateTable">
+                        </tbody>
+                    </table>
+                </div>
+                <button class="back-btn" onclick="backFromDetail()">رجوع لقائمة الشعب</button>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- نافذة بروفايل الطالب (Modal) -->
+    <!-- ============================================================ -->
+    <div class="profile-modal" id="studentProfileModal" hidden>
+        <div class="profile-backdrop" onclick="closeStudentProfile()"></div>
+
+        <div class="profile-card">
+
+            <!-- ترويسة: صورة + اسم + معلومات سريعة -->
+            <header class="profile-header">
+                <button class="profile-close" onclick="closeStudentProfile()" aria-label="إغلاق">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+
+                <div class="profile-avatar-wrap">
+                    <div class="profile-avatar" id="profileAvatar">?</div>
+                    <button class="profile-avatar-edit" onclick="document.getElementById('profilePhotoInput').click()" aria-label="تغيير الصورة" title="تغيير الصورة">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                            <circle cx="12" cy="13" r="4"/>
+                        </svg>
+                    </button>
+                    <input type="file" id="profilePhotoInput" accept="image/*" hidden>
+                </div>
+
+                <h2 class="profile-name" id="profileName">اسم الطالب</h2>
+                <p class="profile-meta" id="profileMeta">الصف - الشعبة</p>
+            </header>
+
+            <!-- جسم البروفايل -->
+            <div class="profile-body">
+
+                <!-- المعلومات الشخصية -->
+                <div class="profile-section">
+                    <h3>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="7" r="4"/>
+                            <path d="M5 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/>
+                        </svg>
+                        المعلومات الشخصية
+                    </h3>
+                    <div class="profile-info-grid" id="profileInfoGrid">
+                        <!-- يُملأ ديناميكياً (display أو edit mode) -->
+                    </div>
+                </div>
+
+                <!-- حالة القسط -->
+                <div class="profile-section">
+                    <h3>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="6" width="20" height="13" rx="2"/>
+                            <circle cx="12" cy="12.5" r="2.5"/>
+                        </svg>
+                        حالة القسط
+                    </h3>
+                    <div id="profilePaymentCard"></div>
+                </div>
+
+                <!-- الحضور -->
+                <div class="profile-section">
+                    <h3>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                            <polyline points="22 4 12 14.01 9 11.01"/>
+                        </svg>
+                        نسبة الحضور
+                    </h3>
+                    <div class="attendance-display">
+                        <div class="attendance-circle" id="attendanceCircle">
+                            <span id="profileAttendance">0%</span>
+                        </div>
+                        <div class="attendance-controls">
+                            <button onclick="markPresent()">يوم حضور</button>
+                            <button class="back-btn" onclick="markAbsent()">يوم غياب</button>
+                            <button class="attendance-reset-btn" onclick="resetAttendance()" title="تصفير الحضور والغياب">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="1 4 1 10 7 10"/>
+                                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+                                </svg>
+                                تصفير
+                            </button>
+                        </div>
+                        <p class="attendance-meta">
+                            <span id="profilePresent">0</span> أيام حضور /
+                            <span id="profileAbsent">0</span> أيام غياب
+                        </p>
+                    </div>
+                </div>
+
+                <!-- تقييم السلوك -->
+                <div class="profile-section">
+                    <h3>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                        </svg>
+                        تقييم السلوك
+                    </h3>
+                    <div class="profile-behavior">
+                        <div class="profile-behavior-header">
+                            <span class="behavior-status excellent" id="profileBehaviorStatus">ممتاز</span>
+                            <span class="profile-behavior-percent" id="profileBehaviorPercent">100%</span>
+                        </div>
+                        <div class="behavior-bar">
+                            <div class="behavior-bar-fill excellent" id="profileBehaviorFill" style="width: 100%"></div>
+                        </div>
+                        <div class="behavior-controls">
+                            <button class="behavior-btn-down" data-action="behavior-down" data-amount="10">-10</button>
+                            <button class="behavior-btn-down" data-action="behavior-down" data-amount="5">-5</button>
+                            <button class="behavior-btn-up"   data-action="behavior-up"   data-amount="5">+5</button>
+                            <button class="behavior-btn-up"   data-action="behavior-up"   data-amount="10">+10</button>
+                        </div>
+                        <textarea id="profileBehaviorNotes" placeholder="ملاحظات المعلم عن السلوك..."></textarea>
+                    </div>
+                </div>
+
+                <!-- ملاحظات عامة -->
+                <div class="profile-section">
+                    <h3>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                            <polyline points="14 2 14 8 20 8"/>
+                        </svg>
+                        ملاحظات عامة
+                    </h3>
+                    <textarea id="profileNotes" placeholder="اكتب ملاحظاتك عن الطالب هنا..."></textarea>
+                    <p class="notes-saved" id="notesSaved" hidden>تم الحفظ تلقائياً</p>
+                </div>
+
+                <!-- سجل الدفعات -->
+                <div class="profile-section">
+                    <h3>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/>
+                            <polyline points="12 6 12 12 16 14"/>
+                        </svg>
+                        سجلّ الدفعات
+                    </h3>
+                    <div class="history-list" id="profileHistory"></div>
+                </div>
+
+            </div>
+
+            <!-- أزرار الإجراءات -->
+            <footer class="profile-actions" id="profileActions">
+                <!-- يُملأ ديناميكياً (Edit/Paid/Delete أو Save/Cancel) -->
+            </footer>
+
+        </div>
+    </div>
+
+
+    <!-- ============================================================ -->
+    <!-- نافذة إضافة طالب جديد (Modal) -->
+    <!-- ============================================================ -->
+    <div class="profile-modal" id="addStudentModal" hidden>
+        <div class="profile-backdrop" onclick="closeAddStudentModal()"></div>
+
+        <div class="profile-card add-student-card">
+
+            <header class="profile-header">
+                <button class="profile-close" onclick="closeAddStudentModal()" aria-label="إغلاق">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+
+                <div class="add-student-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                        <circle cx="8.5" cy="7" r="4"/>
+                        <line x1="20" y1="8" x2="20" y2="14"/>
+                        <line x1="23" y1="11" x2="17" y2="11"/>
+                    </svg>
+                </div>
+                <h2 class="profile-name">إضافة طالب جديد</h2>
+                <p class="profile-meta">املأ البيانات لإضافة الطالب للقائمة</p>
+            </header>
+
+            <div class="profile-body">
+                <div class="profile-section">
+                    <input type="text"   id="studentName"    placeholder="اسم الطالب">
+                    <input type="number" id="studentAge"     placeholder="العمر">
+                    <input type="text"   id="studentClass"   placeholder="الصف">
+                    <input type="text"   id="studentSection" placeholder="الشعبة">
+                    <input type="number" id="studentFee"     placeholder="القسط الشهري">
+                </div>
+            </div>
+
+            <footer class="profile-actions add-student-actions">
+                <button class="profile-btn-paid"   onclick="addStudent()">إضافة</button>
+                <button class="profile-btn-cancel" onclick="closeAddStudentModal()">إلغاء</button>
+            </footer>
+
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- القائمة المتدرجة (StaggeredMenu) - تنفتح من اليمين -->
+    <!-- ============================================================ -->
+    <div class="staggered-menu-wrapper" id="smWrapper" data-position="right">
+
+        <!-- طبقات تمهيدية ملوّنة تتسلسل قبل اللوحة الرئيسية -->
+        <div class="sm-prelayers" aria-hidden="true">
+            <div class="sm-prelayer" style="background: linear-gradient(135deg, #14b8a6, #6366f1)"></div>
+            <div class="sm-prelayer" style="background: linear-gradient(135deg, #22c55e, #14b8a6)"></div>
+        </div>
+
+        <!-- اللوحة الرئيسية -->
+        <aside class="staggered-menu-panel" id="smPanel" aria-hidden="true" aria-label="القائمة الرئيسية">
+            <div class="sm-panel-inner">
+                <ul class="sm-panel-list" role="list" data-numbering>
+                    <li class="sm-panel-itemWrap">
+                        <a class="sm-panel-item" href="#" data-view="dashboard" aria-label="لوحة المعلومات">
+                            <span class="sm-panel-itemLabel">لوحة المعلومات</span>
+                        </a>
+                    </li>
+                    <li class="sm-panel-itemWrap">
+                        <a class="sm-panel-item" href="#" data-view="students" aria-label="الطلاب">
+                            <span class="sm-panel-itemLabel">الطلاب</span>
+                        </a>
+                    </li>
+                    <li class="sm-panel-itemWrap">
+                        <a class="sm-panel-item" href="#" data-view="employees" aria-label="الموظفون">
+                            <span class="sm-panel-itemLabel">الموظفون</span>
+                        </a>
+                    </li>
+                    <li class="sm-panel-itemWrap">
+                        <a class="sm-panel-item" href="#" data-view="classes" aria-label="الأقسام">
+                            <span class="sm-panel-itemLabel">الأقسام</span>
+                        </a>
+                    </li>
+                    <li class="sm-panel-itemWrap">
+                        <a class="sm-panel-item" href="#" data-view="payments" aria-label="الأقساط">
+                            <span class="sm-panel-itemLabel">الأقساط</span>
+                        </a>
+                    </li>
+                    <li class="sm-panel-itemWrap">
+                        <a class="sm-panel-item" href="#" data-view="reports" aria-label="التقارير">
+                            <span class="sm-panel-itemLabel">التقارير</span>
+                        </a>
+                    </li>
+                    <li class="sm-panel-itemWrap">
+                        <a class="sm-panel-item" href="#" data-view="settings" aria-label="الإعدادات">
+                            <span class="sm-panel-itemLabel">الإعدادات</span>
+                        </a>
+                    </li>
+                </ul>
+
+                <!-- ذيل بسيط -->
+                <div class="sm-panel-footer">
+                    <span>نظام مدرستي</span>
+                    <span class="sm-panel-version">v1.0</span>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script src="./script.js"></script>
+</body>
+</html>
