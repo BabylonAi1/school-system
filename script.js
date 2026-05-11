@@ -14,7 +14,6 @@
     /* ====================
      * الثوابت
      * ==================== */
-    const STORAGE_KEY    = "school_management_v1";
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;  // مدة دورة القسط
     const TIMER_TICK_MS  = 1000;                       // تحديث المؤقت كل ثانية
     const STATS_TICK_MS  = 5000;
@@ -180,90 +179,229 @@
 
 
     /* ====================
-     * طبقة التخزين المحلية (localStorage)
+     * طبقة التخزين عبر Firebase Firestore
+     *
+     * البنية في Firestore:
+     *   - مجموعة students  → كل وثيقة id = الطالب
+     *   - مجموعة employees → كل وثيقة id = الموظف
+     *
+     * الإعدادات المطلوبة (مرة واحدة):
+     *   1) في console.firebase.google.com افتح مشروعك "sastem-school"
+     *   2) Build → Firestore Database → Create database
+     *   3) Project Settings → General → Your apps → Web app
+     *      انسخ apiKey و messagingSenderId و appId وضعها في firebaseConfig أدناه
+     *   4) Firestore → Rules اضبط (للتطوير):
+     *        rules_version = '2';
+     *        service cloud.firestore {
+     *          match /databases/{database}/documents {
+     *            match /{document=**} { allow read, write: if true; }
+     *          }
+     *        }
+     *
+     * إذا لم تُملأ apiKey، يرتدّ النظام تلقائياً إلى localStorage محلياً.
      * ==================== */
 
-    function saveData() {
+    const firebaseConfig = {
+        apiKey:            "AIzaSyCrcsC5C-gnzg1T-pjR7yGNSBk4EZmQ5gE",
+        authDomain:        "sastem-school.firebaseapp.com",
+        projectId:         "sastem-school",
+        storageBucket:     "sastem-school.firebasestorage.app",
+        messagingSenderId: "252251767079",
+        appId:             "1:252251767079:web:d60f85471dc6be85156902"
+    };
+
+    const LOCAL_STORAGE_KEY = "school_management_v1";
+
+    let _db = null;
+    let _saveTimer    = null;
+    let _saveInFlight = false;
+    let _savePending  = false;
+    // نتذكّر معرّفات الجلسة الأخيرة لمعرفة ما يجب حذفه من Firestore
+    let _lastStudentIds  = new Set();
+    let _lastEmployeeIds = new Set();
+
+    /** هل أعدادات Firebase مكتملة وجاهزة؟ */
+    function isFirebaseConfigured() {
+        return typeof firebase !== "undefined"
+            && firebaseConfig.apiKey
+            && !firebaseConfig.apiKey.includes("REPLACE")
+            && firebaseConfig.apiKey.length > 10;
+    }
+
+    /** تهيئة Firebase مرة واحدة فقط */
+    function initFirebase() {
+        if (_db) return _db;
+        if (!isFirebaseConfigured()) return null;
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                students:  State.students,
-                employees: State.employees,
-                grades:    State.grades
-            }));
+            if (firebase.apps.length === 0) {
+                firebase.initializeApp(firebaseConfig);
+            }
+            _db = firebase.firestore();
+            return _db;
         } catch (e) {
-            console.warn("تعذّر حفظ البيانات في localStorage");
+            console.warn("فشل تهيئة Firebase:", e);
+            return null;
         }
     }
 
-    function loadData() {
+    /** تطبيع كائن طالب من المصدر (Firestore أو localStorage) */
+    function normalizeStudent(s, fallbackId) {
+        if (!s || typeof s !== "object") return null;
+        const stored = (typeof s.paymentDueDate === "number" && s.paymentDueDate > 0)
+            ? s.paymentDueDate
+            : (typeof s.dueAt === "number" && s.dueAt > 0 ? s.dueAt : null);
+        const att = s.attendance && typeof s.attendance === "object"
+            ? {
+                present: parseInt(s.attendance.present, 10) || 0,
+                absent:  parseInt(s.attendance.absent,  10) || 0
+              }
+            : { present: 0, absent: 0 };
+        const history = Array.isArray(s.paymentHistory)
+            ? s.paymentHistory.filter(h => h && typeof h === "object")
+            : [];
+        const behavior = typeof s.behavior === "number"
+            ? Math.max(0, Math.min(100, Math.round(s.behavior)))
+            : 100;
+        const gradeValue = String(s.grade || s.class || "");
+        return {
+            id:              s.id || fallbackId || uid(),
+            name:            String(s.name    || ""),
+            age:             String(s.age     || ""),
+            grade:           gradeValue,
+            class:           gradeValue,
+            section:         String(s.section || ""),
+            fee:             String(s.fee     || ""),
+            paymentDueDate:  stored !== null ? stored : (Date.now() + THIRTY_DAYS_MS),
+            photo:           typeof s.photo === "string" ? s.photo : "",
+            notes:           typeof s.notes === "string" ? s.notes : "",
+            attendance:      att,
+            paymentHistory:  history,
+            behavior:        behavior,
+            behaviorNotes:   typeof s.behaviorNotes === "string" ? s.behaviorNotes : ""
+        };
+    }
+
+    function normalizeEmployee(e, fallbackId) {
+        if (!e || typeof e !== "object") return null;
+        return {
+            id:     e.id || fallbackId || uid(),
+            name:   String(e.name   || ""),
+            job:    String(e.job    || ""),
+            salary: String(e.salary || "")
+        };
+    }
+
+    /** كتابة Firebase: batch بكل الطلاب والموظفين الحاليين + حذف المُزال */
+    async function _flushSave() {
+        const db = initFirebase();
+
+        // مسار الارتداد: localStorage إن لم يكن Firebase مُعدّاً
+        if (!db) {
+            try {
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({
+                    students:  State.students,
+                    employees: State.employees
+                }));
+            } catch (e) {
+                console.warn("تعذّر الحفظ محلياً", e);
+            }
+            return;
+        }
+
+        if (_saveInFlight) { _savePending = true; return; }
+        _saveInFlight = true;
         try {
-            const raw = localStorage.getItem(STORAGE_KEY);
+            const batch = db.batch();
+
+            // الطلاب
+            const currentStudentIds = new Set();
+            for (const s of State.students) {
+                currentStudentIds.add(s.id);
+                batch.set(db.collection("students").doc(s.id), s);
+            }
+            // حذف الذين أُزيلوا منذ آخر مزامنة
+            for (const id of _lastStudentIds) {
+                if (!currentStudentIds.has(id)) {
+                    batch.delete(db.collection("students").doc(id));
+                }
+            }
+            _lastStudentIds = currentStudentIds;
+
+            // الموظفون
+            const currentEmployeeIds = new Set();
+            for (const e of State.employees) {
+                currentEmployeeIds.add(e.id);
+                batch.set(db.collection("employees").doc(e.id), e);
+            }
+            for (const id of _lastEmployeeIds) {
+                if (!currentEmployeeIds.has(id)) {
+                    batch.delete(db.collection("employees").doc(id));
+                }
+            }
+            _lastEmployeeIds = currentEmployeeIds;
+
+            await batch.commit();
+        } catch (e) {
+            console.warn("فشلت كتابة Firestore:", e);
+        } finally {
+            _saveInFlight = false;
+            if (_savePending) {
+                _savePending = false;
+                _flushSave();
+            }
+        }
+    }
+
+    /** الكتابة العامة بـ debounce 200ms لضغط الكتابات المتتالية */
+    function saveData() {
+        clearTimeout(_saveTimer);
+        _saveTimer = setTimeout(_flushSave, 200);
+    }
+
+    /** القراءة: Firebase إن أمكن، وإلا localStorage */
+    async function loadData() {
+        const db = initFirebase();
+
+        if (db) {
+            // ===== مسار Firebase =====
+            try {
+                const [studentsSnap, employeesSnap] = await Promise.all([
+                    db.collection("students").get(),
+                    db.collection("employees").get()
+                ]);
+
+                State.students = studentsSnap.docs
+                    .map(d => normalizeStudent(d.data(), d.id))
+                    .filter(Boolean);
+
+                State.employees = employeesSnap.docs
+                    .map(d => normalizeEmployee(d.data(), d.id))
+                    .filter(Boolean);
+
+                _lastStudentIds  = new Set(State.students.map(s => s.id));
+                _lastEmployeeIds = new Set(State.employees.map(e => e.id));
+                return;
+            } catch (e) {
+                console.warn("فشل تحميل البيانات من Firestore - الارتداد إلى localStorage:", e);
+                // نسقط للارتداد على localStorage في الأسطر التالية
+            }
+        }
+
+        // ===== مسار localStorage (ارتداد إن لم تكن إعدادات Firebase جاهزة) =====
+        try {
+            const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
             if (!raw) return;
             const data = JSON.parse(raw);
             if (!data || typeof data !== "object") return;
 
-            // الطلاب: تحقق + توليد id ناقص + تحقق paymentDueDate
-            // (نقبل الحقل القديم dueAt لضمان توافق رجعي مع البيانات المخزنة)
             if (Array.isArray(data.students)) {
-                State.students = data.students
-                    .filter(s => s && typeof s === "object")
-                    .map(s => {
-                        const stored = (typeof s.paymentDueDate === "number" && s.paymentDueDate > 0)
-                            ? s.paymentDueDate
-                            : (typeof s.dueAt === "number" && s.dueAt > 0 ? s.dueAt : null);
-                        // الحقول الإضافية للبروفايل (مع توافق رجعي)
-                        const att = s.attendance && typeof s.attendance === "object"
-                            ? {
-                                present: parseInt(s.attendance.present, 10) || 0,
-                                absent:  parseInt(s.attendance.absent,  10) || 0
-                              }
-                            : { present: 0, absent: 0 };
-                        const history = Array.isArray(s.paymentHistory)
-                            ? s.paymentHistory.filter(h => h && typeof h === "object")
-                            : [];
-                        // السلوك: قيمة من 0 إلى 100 (افتراضياً 100)
-                        const behavior = typeof s.behavior === "number"
-                            ? Math.max(0, Math.min(100, Math.round(s.behavior)))
-                            : 100;
-                        // اسم المرحلة: نقبل grade الجديد أو class القديم
-                        const gradeValue = String(s.grade || s.class || "");
-                        return {
-                            id:              s.id      || uid(),
-                            name:            String(s.name    || ""),
-                            age:             String(s.age     || ""),
-                            // نخزّن في كلا الحقلين grade + class للتوافق التام
-                            grade:           gradeValue,
-                            class:           gradeValue,
-                            section:         String(s.section || ""),
-                            fee:             String(s.fee     || ""),
-                            paymentDueDate:  stored !== null ? stored : (Date.now() + THIRTY_DAYS_MS),
-                            // حقول البروفايل
-                            photo:           typeof s.photo === "string" ? s.photo : "",
-                            notes:           typeof s.notes === "string" ? s.notes : "",
-                            attendance:      att,
-                            paymentHistory:  history,
-                            // تقييم السلوك
-                            behavior:        behavior,
-                            behaviorNotes:   typeof s.behaviorNotes === "string" ? s.behaviorNotes : ""
-                        };
-                    });
+                State.students = data.students.map(s => normalizeStudent(s)).filter(Boolean);
             }
-
-            // الموظفون
             if (Array.isArray(data.employees)) {
-                State.employees = data.employees
-                    .filter(e => e && typeof e === "object")
-                    .map(e => ({
-                        id:     e.id     || uid(),
-                        name:   String(e.name   || ""),
-                        job:    String(e.job    || ""),
-                        salary: String(e.salary || "")
-                    }));
+                State.employees = data.employees.map(e => normalizeEmployee(e)).filter(Boolean);
             }
 
             // ترحيل المراحل القديمة (legacy) إلى State.students
-            // البنية القديمة: data.grades[grade][section] = [{id, name, birth}]
-            // المرجع الوحيد الآن هو State.students بحقلَي class+section
             const gradesObj = data.grades || data.gradesData;
             if (gradesObj && typeof gradesObj === "object") {
                 Object.keys(gradesObj).forEach(grade => {
@@ -273,32 +411,22 @@
                         if (!Array.isArray(list) || !list.length) return;
                         list.forEach(legacy => {
                             if (!legacy || typeof legacy !== "object") return;
-                            // منع التكرار: لا نُهجّر إذا كان نفس الـ id موجوداً
                             if (legacy.id && State.students.some(s => s.id === legacy.id)) return;
-                            State.students.push({
-                                id:             legacy.id || uid(),
-                                name:           String(legacy.name || ""),
-                                age:             "",
-                                grade:           grade,
-                                class:           grade,
-                                section:         section,
-                                fee:            "0",
-                                paymentDueDate: Date.now() + THIRTY_DAYS_MS,
-                                photo:          "",
-                                notes:          legacy.birth ? `تاريخ الميلاد: ${legacy.birth}` : "",
-                                attendance:     { present: 0, absent: 0 },
-                                paymentHistory: [],
-                                behavior:       100,
-                                behaviorNotes:  ""
-                            });
+                            State.students.push(normalizeStudent({
+                                id:    legacy.id,
+                                name:  legacy.name,
+                                grade: grade,
+                                class: grade,
+                                section: section,
+                                notes: legacy.birth ? `تاريخ الميلاد: ${legacy.birth}` : ""
+                            }));
                         });
                     });
                 });
-                // تنظيف الهيكل القديم بعد الترحيل
                 State.grades = createInitialGrades();
             }
         } catch (e) {
-            console.warn("بيانات localStorage تالفة - نبدأ من جديد");
+            console.warn("تعذّر قراءة localStorage", e);
         }
     }
 
@@ -446,12 +574,6 @@
     function openAddStudentModal() {
         const m = $("addStudentModal");
         if (!m) return;
-        // تفريغ كل الحقول أولاً لتجنّب القيم المتبقية من فتحة سابقة
-        ["studentName", "studentAge", "studentClass", "studentSection", "studentFee"]
-            .forEach(id => {
-                const el = $(id);
-                if (el) el.value = "";
-            });
         m.hidden = false;
         document.body.classList.add("modal-open");
         // التركيز على أول حقل بعد فتح المودال
@@ -843,12 +965,12 @@
 
     function resetAllData() {
         if (!confirm("هل أنت متأكد من حذف كل البيانات؟ لا يمكن التراجع.")) return;
-        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
         State.students       = [];
         State.employees      = [];
         State.grades         = createInitialGrades();
         State.currentGrade   = null;
         State.currentSection = null;
+        saveData(); // تفريغ الجدول في D1 عبر POST /api/students/sync
         showStudents();
         showEmployees();
         updateStats();
@@ -1365,13 +1487,20 @@
      * التهيئة عند تحميل الصفحة
      * ==================== */
 
-    function init() {
-        loadData();
+    async function init() {
         bindGlobalEvents();
+        setView("dashboard");
+
+        // تحميل البيانات من D1 ثم إعادة عرض الواجهة
+        try {
+            await loadData();
+        } catch (e) {
+            console.warn("تعذّر الاتصال بقاعدة بيانات D1 — نواصل بحالة فارغة", e);
+        }
+
         showStudents();
         showEmployees();
         updateStats();
-        setView("dashboard");
 
         setInterval(() => {
             tickAllTimers();
