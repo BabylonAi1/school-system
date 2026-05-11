@@ -1,0 +1,12 @@
+# Wrangler / Cloudflare Workers build cache
+.wrangler/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node (if added later)
+node_modules/
+npm-debug.log*
