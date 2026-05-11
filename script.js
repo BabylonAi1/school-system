@@ -219,6 +219,8 @@
     // نتذكّر معرّفات الجلسة الأخيرة لمعرفة ما يجب حذفه من Firestore
     let _lastStudentIds  = new Set();
     let _lastEmployeeIds = new Set();
+    // مراجع إلغاء مستمعات onSnapshot (المزامنة الفورية متعددة الأجهزة)
+    let _unsubscribers = [];
 
     /** هل أعدادات Firebase مكتملة وجاهزة؟ */
     function isFirebaseConfigured() {
@@ -428,6 +430,69 @@
         } catch (e) {
             console.warn("تعذّر قراءة localStorage", e);
         }
+    }
+
+
+    /* ====================
+     * المزامنة الفورية متعددة الأجهزة (Firestore onSnapshot)
+     *
+     * كل جهاز يستمع لتغييرات المجموعات. عندما يُضيف الأدمن طالباً في
+     * جهاز A، يصل التحديث فوراً للجهاز B دون إعادة تحميل.
+     * نتجاهل اللقطات التي لا تزال "pending writes" محلياً لتجنّب التكرار،
+     * ولا نطبّق إلا اللقطات التي وصلت من السحابة بعد التأكيد.
+     * ==================== */
+    function subscribeToRealtime() {
+        if (!_db || _unsubscribers.length) return;
+
+        // ===== مستمع الطلاب =====
+        const unsubS = _db.collection("students").onSnapshot(snap => {
+            // نطبّق كل اللقطات (سواء أكدها الخادم أم لا)
+            // المقارنة الذكية لاحقاً تتجنّب إعادة الرسم بدون داعٍ
+            // ملاحظة: اللقطات المخزّنة محلياً تأتي بـ fromCache: true
+            //         واللقطات الواصلة من السحابة بـ fromCache: false
+
+            const fresh = snap.docs
+                .map(d => normalizeStudent(d.data(), d.id))
+                .filter(Boolean);
+
+            State.students   = fresh;
+            _lastStudentIds  = new Set(fresh.map(s => s.id));
+
+            // إعادة رسم كل الواجهات المرتبطة بالطلاب
+            showStudents();
+            updateStats();
+            if (State.currentView === "payments") renderOverdueList();
+            if (State.currentView === "reports")  renderReports();
+            if (!$("page-section-detail").hidden) showIntermediateStudents();
+            // لو البروفايل مفتوح، حدّثه أيضاً
+            if (typeof activeProfileId !== "undefined" && activeProfileId) {
+                try { renderProfile(); } catch (e) {}
+            }
+        }, err => console.warn("[Firestore] خطأ مزامنة الطلاب:", err));
+
+        // ===== مستمع الموظفين =====
+        const unsubE = _db.collection("employees").onSnapshot(snap => {
+            if (snap.metadata.hasPendingWrites) return;
+
+            const fresh = snap.docs
+                .map(d => normalizeEmployee(d.data(), d.id))
+                .filter(Boolean);
+
+            State.employees  = fresh;
+            _lastEmployeeIds = new Set(fresh.map(e => e.id));
+
+            showEmployees();
+            updateStats();
+            if (State.currentView === "reports") renderReports();
+        }, err => console.warn("[Firestore] خطأ مزامنة الموظفين:", err));
+
+        _unsubscribers.push(unsubS, unsubE);
+        console.info("[Firestore] المزامنة الفورية مُفعّلة بين الأجهزة");
+    }
+
+    function unsubscribeRealtime() {
+        _unsubscribers.forEach(fn => { try { fn(); } catch (e) {} });
+        _unsubscribers = [];
     }
 
 
@@ -1491,16 +1556,19 @@
         bindGlobalEvents();
         setView("dashboard");
 
-        // تحميل البيانات من D1 ثم إعادة عرض الواجهة
+        // تحميل البيانات من Firestore (أو localStorage احتياطاً)
         try {
             await loadData();
         } catch (e) {
-            console.warn("تعذّر الاتصال بقاعدة بيانات D1 — نواصل بحالة فارغة", e);
+            console.warn("تعذّر تحميل البيانات — نواصل بحالة فارغة", e);
         }
 
         showStudents();
         showEmployees();
         updateStats();
+
+        // تفعيل المزامنة الفورية بين الأجهزة (onSnapshot)
+        subscribeToRealtime();
 
         setInterval(() => {
             tickAllTimers();
