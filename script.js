@@ -656,6 +656,143 @@
         if (!activeProfileId) document.body.classList.remove("modal-open");
     }
 
+
+    /* ===== نافذة تعديل بيانات الطالب ===== */
+
+    /** تحديث شارة قيمة السلوك بلونها الصحيح حسب القيمة */
+    function _refreshEditBehaviorBadge(value) {
+        const v = Math.max(0, Math.min(100, parseInt(value, 10) || 0));
+        const badge = $("editBehaviorDisplay");
+        if (!badge) return;
+        badge.textContent = v + "%";
+        badge.classList.remove("warning", "poor");
+        if (v < 50)      badge.classList.add("poor");
+        else if (v < 70) badge.classList.add("warning");
+    }
+
+    /** فتح نافذة التعديل وتعبئة الحقول من بيانات الطالب */
+    function openEditStudentModal(id) {
+        const s = State.students.find(x => x.id === id);
+        if (!s) return;
+
+        $("editStudentId").value      = s.id;
+        $("editStudentName").value    = s.name || "";
+        $("editStudentAge").value     = s.age  || "";
+        $("editStudentClass").value   = getGrade(s);
+        $("editStudentSection").value = s.section || "";
+        $("editStudentFee").value     = s.fee  || "";
+        const currentBehavior = typeof s.behavior === "number" ? s.behavior : 100;
+        $("editStudentBehavior").value = currentBehavior;
+        _refreshEditBehaviorBadge(currentBehavior);
+
+        const m = $("editStudentModal");
+        if (!m) return;
+        m.hidden = false;
+        document.body.classList.add("modal-open");
+        setTimeout(() => $("editStudentName")?.focus(), 50);
+    }
+
+    function closeEditStudentModal() {
+        const m = $("editStudentModal");
+        if (!m) return;
+        m.hidden = true;
+        if (!activeProfileId) document.body.classList.remove("modal-open");
+    }
+
+    /** حفظ التعديلات: تحديث State + saveData + إعادة رسم كل الواجهات المرتبطة */
+    function saveEditStudent() {
+        const id = $("editStudentId").value;
+        const s = State.students.find(x => x.id === id);
+        if (!s) { closeEditStudentModal(); return; }
+
+        const name    = $("editStudentName").value.trim();
+        const age     = $("editStudentAge").value.trim();
+        const grade   = $("editStudentClass").value.trim();
+        const section = $("editStudentSection").value.trim();
+        const fee     = $("editStudentFee").value.trim();
+        const behavior = Math.max(0, Math.min(100,
+            parseInt($("editStudentBehavior").value, 10) || 0));
+
+        if (!name || !age || !grade || !section || !fee) {
+            alert("الرجاء تعبئة جميع الحقول!");
+            return;
+        }
+
+        // تطبيق التعديلات (مع تحديث الحقلين grade + class معاً)
+        s.name     = name;
+        s.age      = age;
+        s.grade    = grade;
+        s.class    = grade;
+        s.section  = section;
+        s.fee      = fee;
+        s.behavior = behavior;
+
+        // الحفظ في Firestore/localStorage + إعادة رسم كل الواجهات
+        saveData();
+        showStudents();
+        updateStats();
+        if (!$("page-section-detail").hidden) showIntermediateStudents();
+        if (State.currentView === "payments") renderOverdueList();
+        if (State.currentView === "reports")  renderReports();
+        if (activeProfileId === id) renderProfile();
+
+        closeEditStudentModal();
+    }
+
+
+    /* ===== نافذة تعديل بيانات الموظف ===== */
+
+    function openEditEmployeeModal(id) {
+        const e = State.employees.find(x => x.id === id);
+        if (!e) return;
+
+        $("editEmployeeId").value     = e.id;
+        $("editEmployeeName").value   = e.name   || "";
+        $("editEmployeeJob").value    = e.job    || "";
+        $("editEmployeeSalary").value = e.salary || "";
+
+        const m = $("editEmployeeModal");
+        if (!m) return;
+        m.hidden = false;
+        document.body.classList.add("modal-open");
+        setTimeout(() => $("editEmployeeName")?.focus(), 50);
+    }
+
+    function closeEditEmployeeModal() {
+        const m = $("editEmployeeModal");
+        if (!m) return;
+        m.hidden = true;
+        if (!activeProfileId) document.body.classList.remove("modal-open");
+    }
+
+    function saveEditEmployee() {
+        const id = $("editEmployeeId").value;
+        const emp = State.employees.find(x => x.id === id);
+        if (!emp) { closeEditEmployeeModal(); return; }
+
+        const name   = $("editEmployeeName").value.trim();
+        const job    = $("editEmployeeJob").value.trim();
+        const salary = $("editEmployeeSalary").value.trim();
+
+        if (!name || !job || !salary) {
+            alert("الرجاء تعبئة جميع الحقول!");
+            return;
+        }
+
+        emp.name   = name;
+        emp.job    = job;
+        emp.salary = salary;
+
+        // الحفظ في Firestore/localStorage + إعادة رسم كل الواجهات المرتبطة
+        saveData();
+        showEmployees();
+        updateStats();
+        if (State.currentView === "reports") renderReports();
+
+        closeEditEmployeeModal();
+    }
+
+
     function deleteStudentById(id) {
         const idx = State.students.findIndex(s => s.id === id);
         if (idx === -1) return;
@@ -739,6 +876,7 @@
                     </div>
                 </td>
                 <td>
+                    <button class="edit-btn"   data-action="edit-student"   data-id="${escapeHtml(s.id)}">تعديل</button>
                     <button class="delete-btn" data-action="delete-student" data-id="${escapeHtml(s.id)}">حذف</button>
                 </td>
             </tr>
@@ -806,6 +944,7 @@
                 <td>${escapeHtml(e.job)}</td>
                 <td><span class="salary-badge">$${escapeHtml(e.salary)}</span></td>
                 <td>
+                    <button class="edit-btn"   data-action="edit-employee"   data-id="${escapeHtml(e.id)}">تعديل</button>
                     <button class="delete-btn" data-action="delete-employee" data-id="${escapeHtml(e.id)}">حذف</button>
                 </td>
             </tr>
@@ -892,6 +1031,7 @@
                     </div>
                 </td>
                 <td>
+                    <button class="edit-btn"   data-action="edit-student"   data-id="${escapeHtml(s.id)}">تعديل</button>
                     <button class="delete-btn" data-action="delete-student" data-id="${escapeHtml(s.id)}">حذف</button>
                 </td>
             </tr>
@@ -1482,6 +1622,8 @@
             const id = target.dataset.id;
             switch (action) {
                 case "paid":                markFeePaidById(id);                break;
+                case "edit-student":        openEditStudentModal(id);           break;
+                case "edit-employee":       openEditEmployeeModal(id);          break;
                 case "delete-student":      deleteStudentById(id);              break;
                 case "delete-employee":     deleteEmployeeById(id);             break;
                 // delete-intermediate قديم - الحذف يُعالَج عبر delete-student الآن
@@ -1507,6 +1649,10 @@
             if (e.key !== "Escape") return;
             if (activeProfileId) {
                 closeStudentProfile();
+            } else if (!$("editStudentModal").hidden) {
+                closeEditStudentModal();
+            } else if (!$("editEmployeeModal").hidden) {
+                closeEditEmployeeModal();
             } else if (!$("addStudentModal").hidden) {
                 closeAddStudentModal();
             }
@@ -1515,6 +1661,14 @@
         // الحفظ التلقائي للملاحظات + رفع الصور
         bindNotesAutoSave();
         bindPhotoUpload();
+
+        // تحديث شارة قيمة السلوك عند تحريك الشريط في نافذة التعديل
+        const behaviorSlider = $("editStudentBehavior");
+        if (behaviorSlider) {
+            behaviorSlider.addEventListener("input", e => {
+                _refreshEditBehaviorBadge(e.target.value);
+            });
+        }
     }
 
 
@@ -1543,6 +1697,12 @@
         // نافذة إضافة طالب
         openAddStudentModal,
         closeAddStudentModal,
+        openEditStudentModal,
+        closeEditStudentModal,
+        saveEditStudent,
+        openEditEmployeeModal,
+        closeEditEmployeeModal,
+        saveEditEmployee,
         openAddStudentModalForSection,
         __State: State
     });
