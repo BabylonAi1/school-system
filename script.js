@@ -740,6 +740,59 @@
     }
 
 
+    /* ===== نافذة تعديل بيانات الموظف ===== */
+
+    function openEditEmployeeModal(id) {
+        const e = State.employees.find(x => x.id === id);
+        if (!e) return;
+
+        $("editEmployeeId").value     = e.id;
+        $("editEmployeeName").value   = e.name   || "";
+        $("editEmployeeJob").value    = e.job    || "";
+        $("editEmployeeSalary").value = e.salary || "";
+
+        const m = $("editEmployeeModal");
+        if (!m) return;
+        m.hidden = false;
+        document.body.classList.add("modal-open");
+        setTimeout(() => $("editEmployeeName")?.focus(), 50);
+    }
+
+    function closeEditEmployeeModal() {
+        const m = $("editEmployeeModal");
+        if (!m) return;
+        m.hidden = true;
+        if (!activeProfileId) document.body.classList.remove("modal-open");
+    }
+
+    function saveEditEmployee() {
+        const id = $("editEmployeeId").value;
+        const emp = State.employees.find(x => x.id === id);
+        if (!emp) { closeEditEmployeeModal(); return; }
+
+        const name   = $("editEmployeeName").value.trim();
+        const job    = $("editEmployeeJob").value.trim();
+        const salary = $("editEmployeeSalary").value.trim();
+
+        if (!name || !job || !salary) {
+            alert("الرجاء تعبئة جميع الحقول!");
+            return;
+        }
+
+        emp.name   = name;
+        emp.job    = job;
+        emp.salary = salary;
+
+        // الحفظ في Firestore/localStorage + إعادة رسم كل الواجهات المرتبطة
+        saveData();
+        showEmployees();
+        updateStats();
+        if (State.currentView === "reports") renderReports();
+
+        closeEditEmployeeModal();
+    }
+
+
     function deleteStudentById(id) {
         const idx = State.students.findIndex(s => s.id === id);
         if (idx === -1) return;
@@ -891,6 +944,7 @@
                 <td>${escapeHtml(e.job)}</td>
                 <td><span class="salary-badge">$${escapeHtml(e.salary)}</span></td>
                 <td>
+                    <button class="edit-btn"   data-action="edit-employee"   data-id="${escapeHtml(e.id)}">تعديل</button>
                     <button class="delete-btn" data-action="delete-employee" data-id="${escapeHtml(e.id)}">حذف</button>
                 </td>
             </tr>
@@ -1569,6 +1623,7 @@
             switch (action) {
                 case "paid":                markFeePaidById(id);                break;
                 case "edit-student":        openEditStudentModal(id);           break;
+                case "edit-employee":       openEditEmployeeModal(id);          break;
                 case "delete-student":      deleteStudentById(id);              break;
                 case "delete-employee":     deleteEmployeeById(id);             break;
                 // delete-intermediate قديم - الحذف يُعالَج عبر delete-student الآن
@@ -1596,6 +1651,8 @@
                 closeStudentProfile();
             } else if (!$("editStudentModal").hidden) {
                 closeEditStudentModal();
+            } else if (!$("editEmployeeModal").hidden) {
+                closeEditEmployeeModal();
             } else if (!$("addStudentModal").hidden) {
                 closeAddStudentModal();
             }
@@ -1643,6 +1700,9 @@
         openEditStudentModal,
         closeEditStudentModal,
         saveEditStudent,
+        openEditEmployeeModal,
+        closeEditEmployeeModal,
+        saveEditEmployee,
         openAddStudentModalForSection,
         __State: State
     });
