@@ -15,7 +15,7 @@
      * الثوابت
      * ==================== */
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;  // مدة دورة القسط
-    const TIMER_TICK_MS  = 1000;                       // تحديث المؤقت كل ثانية
+    const TIMER_TICK_MS  = 250;                        // نفحص كل 250ms (DOM يُكتب فعلياً 1×/ثانية)
     const STATS_TICK_MS  = 5000;
     const SIDEBAR_BREAK  = 768;
 
@@ -249,9 +249,21 @@
     /** تطبيع كائن طالب من المصدر (Firestore أو localStorage) */
     function normalizeStudent(s, fallbackId) {
         if (!s || typeof s !== "object") return null;
-        const stored = (typeof s.paymentDueDate === "number" && s.paymentDueDate > 0)
-            ? s.paymentDueDate
-            : (typeof s.dueAt === "number" && s.dueAt > 0 ? s.dueAt : null);
+
+        // === تواريخ الدفع: المنطق التالي مهم لمنع "إعادة المؤقت" بعد التحميل ===
+        // 1) إن وُجد paymentDueDate صريحاً → نستخدمه كما هو (من Firestore)
+        // 2) وإلا إن وُجد dueAt (الحقل القديم) → نتعامل معه كـ paymentDueDate
+        // 3) وإلا (سجل ناقص جداً) → نضع dueDate = الآن + 30 يوم (مرة واحدة فقط)
+        const hasDue   = typeof s.paymentDueDate === "number" && s.paymentDueDate > 0;
+        const hasDueOld= typeof s.dueAt === "number" && s.dueAt > 0;
+        const hasStart = typeof s.paymentStartDate === "number" && s.paymentStartDate > 0;
+        const nowTs    = Date.now();
+        const dueTs    = hasDue    ? s.paymentDueDate
+                        : hasDueOld ? s.dueAt
+                        : (nowTs + THIRTY_DAYS_MS);
+        // paymentStartDate يُشتقّ من dueDate إن لم يُحفظ (للسجلات القديمة)
+        const startTs  = hasStart ? s.paymentStartDate : (dueTs - THIRTY_DAYS_MS);
+
         const att = s.attendance && typeof s.attendance === "object"
             ? {
                 present: parseInt(s.attendance.present, 10) || 0,
@@ -266,20 +278,21 @@
             : 100;
         const gradeValue = String(s.grade || s.class || "");
         return {
-            id:              s.id || fallbackId || uid(),
-            name:            String(s.name    || ""),
-            age:             String(s.age     || ""),
-            grade:           gradeValue,
-            class:           gradeValue,
-            section:         String(s.section || ""),
-            fee:             String(s.fee     || ""),
-            paymentDueDate:  stored !== null ? stored : (Date.now() + THIRTY_DAYS_MS),
-            photo:           typeof s.photo === "string" ? s.photo : "",
-            notes:           typeof s.notes === "string" ? s.notes : "",
-            attendance:      att,
-            paymentHistory:  history,
-            behavior:        behavior,
-            behaviorNotes:   typeof s.behaviorNotes === "string" ? s.behaviorNotes : ""
+            id:               s.id || fallbackId || uid(),
+            name:             String(s.name    || ""),
+            age:              String(s.age     || ""),
+            grade:            gradeValue,
+            class:            gradeValue,
+            section:          String(s.section || ""),
+            fee:              String(s.fee     || ""),
+            paymentStartDate: startTs,
+            paymentDueDate:   dueTs,
+            photo:            typeof s.photo === "string" ? s.photo : "",
+            notes:            typeof s.notes === "string" ? s.notes : "",
+            attendance:       att,
+            paymentHistory:   history,
+            behavior:         behavior,
+            behaviorNotes:    typeof s.behaviorNotes === "string" ? s.behaviorNotes : ""
         };
     }
 
@@ -525,9 +538,15 @@
         }
     }
 
-    /** تقسيم ميلي الثواني المتبقية إلى أيام/ساعات/دقائق/ثوانٍ */
+    /** تقسيم ميلي الثواني المتبقية إلى أيام/ساعات/دقائق/ثوانٍ
+     *
+     *  Math.floor + tick سريع (250ms) = عداد سلس مهنيّ:
+     *  كل ثانية حقيقية تُعرض مرة واحدة فقط، بترتيب صحيح (59→58→57)،
+     *  بدون قيم تعلق وبدون قيم محذوفة. الفحص النصي قبل تحديث DOM
+     *  يضمن أن DOM لا يُكتب إلا حين يتغيّر الرقم فعلاً (≈مرة/ثانية).
+     *
+     *  ms ≤ 0 → نُعيد أصفاراً + expired=true (لا قيم سالبة أبداً). */
     function formatRemaining(ms) {
-        // الحماية من القيم السالبة - لا نظهر أرقاماً سالبة أبداً
         if (ms <= 0) return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true };
         const totalSeconds = Math.floor(ms / 1000);
         return {
@@ -607,20 +626,22 @@
         )) return;
 
         // تسجيل تاريخ استحقاق الدفع: الآن + 30 يوم تماماً
-        // نُخزّن في كلا الحقلين grade + class للتوافق مع كل أنماط القراءة
+        // تواريخ بداية ونهاية القسط — متّسقة دائماً (paymentDueDate = paymentStartDate + 30 يوم)
+        const startTs = Date.now();
         State.students.push({
-            id:             uid(),
+            id:               uid(),
             name, age,
-            grade:          studentClass,    // الحقل الجديد المطلوب
-            class:          studentClass,    // الحقل القديم للتوافق
+            grade:            studentClass,    // الحقل الجديد المطلوب
+            class:            studentClass,    // الحقل القديم للتوافق
             section, fee,
-            paymentDueDate: Date.now() + THIRTY_DAYS_MS,
-            photo:          "",
-            notes:          "",
-            attendance:     { present: 0, absent: 0 },
-            paymentHistory: [],
-            behavior:       100,
-            behaviorNotes:  ""
+            paymentStartDate: startTs,
+            paymentDueDate:   startTs + THIRTY_DAYS_MS,
+            photo:            "",
+            notes:            "",
+            attendance:       { present: 0, absent: 0 },
+            paymentHistory:   [],
+            behavior:         100,
+            behaviorNotes:    ""
         });
 
         ["studentName", "studentAge", "studentClass", "studentSection", "studentFee"]
@@ -810,12 +831,14 @@
         if (!student) return;
         const cell = $("fee-cell-" + id);
 
-        // عند الدفع: تاريخ استحقاق جديد + إضافة دفعة لسجل الدفعات
+        // عند الدفع: تاريخ بداية جديد + استحقاق جديد + إضافة دفعة لسجل الدفعات
         const apply = () => {
-            student.paymentDueDate = Date.now() + THIRTY_DAYS_MS;
+            const paidAt = Date.now();
+            student.paymentStartDate = paidAt;
+            student.paymentDueDate   = paidAt + THIRTY_DAYS_MS;
             if (!Array.isArray(student.paymentHistory)) student.paymentHistory = [];
             student.paymentHistory.push({
-                paidAt: Date.now(),
+                paidAt: paidAt,
                 amount: student.fee
             });
             saveData();
