@@ -15,7 +15,7 @@
      * الثوابت
      * ==================== */
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;  // مدة دورة القسط
-    const TIMER_TICK_MS  = 1000;                       // تحديث المؤقت كل ثانية
+    const TIMER_TICK_MS  = 250;                        // نفحص كل 250ms (DOM يُكتب فعلياً 1×/ثانية)
     const STATS_TICK_MS  = 5000;
     const SIDEBAR_BREAK  = 768;
 
@@ -249,9 +249,21 @@
     /** تطبيع كائن طالب من المصدر (Firestore أو localStorage) */
     function normalizeStudent(s, fallbackId) {
         if (!s || typeof s !== "object") return null;
-        const stored = (typeof s.paymentDueDate === "number" && s.paymentDueDate > 0)
-            ? s.paymentDueDate
-            : (typeof s.dueAt === "number" && s.dueAt > 0 ? s.dueAt : null);
+
+        // === تواريخ الدفع: المنطق التالي مهم لمنع "إعادة المؤقت" بعد التحميل ===
+        // 1) إن وُجد paymentDueDate صريحاً → نستخدمه كما هو (من Firestore)
+        // 2) وإلا إن وُجد dueAt (الحقل القديم) → نتعامل معه كـ paymentDueDate
+        // 3) وإلا (سجل ناقص جداً) → نضع dueDate = الآن + 30 يوم (مرة واحدة فقط)
+        const hasDue   = typeof s.paymentDueDate === "number" && s.paymentDueDate > 0;
+        const hasDueOld= typeof s.dueAt === "number" && s.dueAt > 0;
+        const hasStart = typeof s.paymentStartDate === "number" && s.paymentStartDate > 0;
+        const nowTs    = Date.now();
+        const dueTs    = hasDue    ? s.paymentDueDate
+                        : hasDueOld ? s.dueAt
+                        : (nowTs + THIRTY_DAYS_MS);
+        // paymentStartDate يُشتقّ من dueDate إن لم يُحفظ (للسجلات القديمة)
+        const startTs  = hasStart ? s.paymentStartDate : (dueTs - THIRTY_DAYS_MS);
+
         const att = s.attendance && typeof s.attendance === "object"
             ? {
                 present: parseInt(s.attendance.present, 10) || 0,
@@ -266,20 +278,21 @@
             : 100;
         const gradeValue = String(s.grade || s.class || "");
         return {
-            id:              s.id || fallbackId || uid(),
-            name:            String(s.name    || ""),
-            age:             String(s.age     || ""),
-            grade:           gradeValue,
-            class:           gradeValue,
-            section:         String(s.section || ""),
-            fee:             String(s.fee     || ""),
-            paymentDueDate:  stored !== null ? stored : (Date.now() + THIRTY_DAYS_MS),
-            photo:           typeof s.photo === "string" ? s.photo : "",
-            notes:           typeof s.notes === "string" ? s.notes : "",
-            attendance:      att,
-            paymentHistory:  history,
-            behavior:        behavior,
-            behaviorNotes:   typeof s.behaviorNotes === "string" ? s.behaviorNotes : ""
+            id:               s.id || fallbackId || uid(),
+            name:             String(s.name    || ""),
+            age:              String(s.age     || ""),
+            grade:            gradeValue,
+            class:            gradeValue,
+            section:          String(s.section || ""),
+            fee:              String(s.fee     || ""),
+            paymentStartDate: startTs,
+            paymentDueDate:   dueTs,
+            photo:            typeof s.photo === "string" ? s.photo : "",
+            notes:            typeof s.notes === "string" ? s.notes : "",
+            attendance:       att,
+            paymentHistory:   history,
+            behavior:         behavior,
+            behaviorNotes:    typeof s.behaviorNotes === "string" ? s.behaviorNotes : ""
         };
     }
 
@@ -525,9 +538,15 @@
         }
     }
 
-    /** تقسيم ميلي الثواني المتبقية إلى أيام/ساعات/دقائق/ثوانٍ */
+    /** تقسيم ميلي الثواني المتبقية إلى أيام/ساعات/دقائق/ثوانٍ
+     *
+     *  Math.floor + tick سريع (250ms) = عداد سلس مهنيّ:
+     *  كل ثانية حقيقية تُعرض مرة واحدة فقط، بترتيب صحيح (59→58→57)،
+     *  بدون قيم تعلق وبدون قيم محذوفة. الفحص النصي قبل تحديث DOM
+     *  يضمن أن DOM لا يُكتب إلا حين يتغيّر الرقم فعلاً (≈مرة/ثانية).
+     *
+     *  ms ≤ 0 → نُعيد أصفاراً + expired=true (لا قيم سالبة أبداً). */
     function formatRemaining(ms) {
-        // الحماية من القيم السالبة - لا نظهر أرقاماً سالبة أبداً
         if (ms <= 0) return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true };
         const totalSeconds = Math.floor(ms / 1000);
         return {
@@ -607,20 +626,22 @@
         )) return;
 
         // تسجيل تاريخ استحقاق الدفع: الآن + 30 يوم تماماً
-        // نُخزّن في كلا الحقلين grade + class للتوافق مع كل أنماط القراءة
+        // تواريخ بداية ونهاية القسط — متّسقة دائماً (paymentDueDate = paymentStartDate + 30 يوم)
+        const startTs = Date.now();
         State.students.push({
-            id:             uid(),
+            id:               uid(),
             name, age,
-            grade:          studentClass,    // الحقل الجديد المطلوب
-            class:          studentClass,    // الحقل القديم للتوافق
+            grade:            studentClass,    // الحقل الجديد المطلوب
+            class:            studentClass,    // الحقل القديم للتوافق
             section, fee,
-            paymentDueDate: Date.now() + THIRTY_DAYS_MS,
-            photo:          "",
-            notes:          "",
-            attendance:     { present: 0, absent: 0 },
-            paymentHistory: [],
-            behavior:       100,
-            behaviorNotes:  ""
+            paymentStartDate: startTs,
+            paymentDueDate:   startTs + THIRTY_DAYS_MS,
+            photo:            "",
+            notes:            "",
+            attendance:       { present: 0, absent: 0 },
+            paymentHistory:   [],
+            behavior:         100,
+            behaviorNotes:    ""
         });
 
         ["studentName", "studentAge", "studentClass", "studentSection", "studentFee"]
@@ -656,6 +677,143 @@
         if (!activeProfileId) document.body.classList.remove("modal-open");
     }
 
+
+    /* ===== نافذة تعديل بيانات الطالب ===== */
+
+    /** تحديث شارة قيمة السلوك بلونها الصحيح حسب القيمة */
+    function _refreshEditBehaviorBadge(value) {
+        const v = Math.max(0, Math.min(100, parseInt(value, 10) || 0));
+        const badge = $("editBehaviorDisplay");
+        if (!badge) return;
+        badge.textContent = v + "%";
+        badge.classList.remove("warning", "poor");
+        if (v < 50)      badge.classList.add("poor");
+        else if (v < 70) badge.classList.add("warning");
+    }
+
+    /** فتح نافذة التعديل وتعبئة الحقول من بيانات الطالب */
+    function openEditStudentModal(id) {
+        const s = State.students.find(x => x.id === id);
+        if (!s) return;
+
+        $("editStudentId").value      = s.id;
+        $("editStudentName").value    = s.name || "";
+        $("editStudentAge").value     = s.age  || "";
+        $("editStudentClass").value   = getGrade(s);
+        $("editStudentSection").value = s.section || "";
+        $("editStudentFee").value     = s.fee  || "";
+        const currentBehavior = typeof s.behavior === "number" ? s.behavior : 100;
+        $("editStudentBehavior").value = currentBehavior;
+        _refreshEditBehaviorBadge(currentBehavior);
+
+        const m = $("editStudentModal");
+        if (!m) return;
+        m.hidden = false;
+        document.body.classList.add("modal-open");
+        setTimeout(() => $("editStudentName")?.focus(), 50);
+    }
+
+    function closeEditStudentModal() {
+        const m = $("editStudentModal");
+        if (!m) return;
+        m.hidden = true;
+        if (!activeProfileId) document.body.classList.remove("modal-open");
+    }
+
+    /** حفظ التعديلات: تحديث State + saveData + إعادة رسم كل الواجهات المرتبطة */
+    function saveEditStudent() {
+        const id = $("editStudentId").value;
+        const s = State.students.find(x => x.id === id);
+        if (!s) { closeEditStudentModal(); return; }
+
+        const name    = $("editStudentName").value.trim();
+        const age     = $("editStudentAge").value.trim();
+        const grade   = $("editStudentClass").value.trim();
+        const section = $("editStudentSection").value.trim();
+        const fee     = $("editStudentFee").value.trim();
+        const behavior = Math.max(0, Math.min(100,
+            parseInt($("editStudentBehavior").value, 10) || 0));
+
+        if (!name || !age || !grade || !section || !fee) {
+            alert("الرجاء تعبئة جميع الحقول!");
+            return;
+        }
+
+        // تطبيق التعديلات (مع تحديث الحقلين grade + class معاً)
+        s.name     = name;
+        s.age      = age;
+        s.grade    = grade;
+        s.class    = grade;
+        s.section  = section;
+        s.fee      = fee;
+        s.behavior = behavior;
+
+        // الحفظ في Firestore/localStorage + إعادة رسم كل الواجهات
+        saveData();
+        showStudents();
+        updateStats();
+        if (!$("page-section-detail").hidden) showIntermediateStudents();
+        if (State.currentView === "payments") renderOverdueList();
+        if (State.currentView === "reports")  renderReports();
+        if (activeProfileId === id) renderProfile();
+
+        closeEditStudentModal();
+    }
+
+
+    /* ===== نافذة تعديل بيانات الموظف ===== */
+
+    function openEditEmployeeModal(id) {
+        const e = State.employees.find(x => x.id === id);
+        if (!e) return;
+
+        $("editEmployeeId").value     = e.id;
+        $("editEmployeeName").value   = e.name   || "";
+        $("editEmployeeJob").value    = e.job    || "";
+        $("editEmployeeSalary").value = e.salary || "";
+
+        const m = $("editEmployeeModal");
+        if (!m) return;
+        m.hidden = false;
+        document.body.classList.add("modal-open");
+        setTimeout(() => $("editEmployeeName")?.focus(), 50);
+    }
+
+    function closeEditEmployeeModal() {
+        const m = $("editEmployeeModal");
+        if (!m) return;
+        m.hidden = true;
+        if (!activeProfileId) document.body.classList.remove("modal-open");
+    }
+
+    function saveEditEmployee() {
+        const id = $("editEmployeeId").value;
+        const emp = State.employees.find(x => x.id === id);
+        if (!emp) { closeEditEmployeeModal(); return; }
+
+        const name   = $("editEmployeeName").value.trim();
+        const job    = $("editEmployeeJob").value.trim();
+        const salary = $("editEmployeeSalary").value.trim();
+
+        if (!name || !job || !salary) {
+            alert("الرجاء تعبئة جميع الحقول!");
+            return;
+        }
+
+        emp.name   = name;
+        emp.job    = job;
+        emp.salary = salary;
+
+        // الحفظ في Firestore/localStorage + إعادة رسم كل الواجهات المرتبطة
+        saveData();
+        showEmployees();
+        updateStats();
+        if (State.currentView === "reports") renderReports();
+
+        closeEditEmployeeModal();
+    }
+
+
     function deleteStudentById(id) {
         const idx = State.students.findIndex(s => s.id === id);
         if (idx === -1) return;
@@ -673,12 +831,14 @@
         if (!student) return;
         const cell = $("fee-cell-" + id);
 
-        // عند الدفع: تاريخ استحقاق جديد + إضافة دفعة لسجل الدفعات
+        // عند الدفع: تاريخ بداية جديد + استحقاق جديد + إضافة دفعة لسجل الدفعات
         const apply = () => {
-            student.paymentDueDate = Date.now() + THIRTY_DAYS_MS;
+            const paidAt = Date.now();
+            student.paymentStartDate = paidAt;
+            student.paymentDueDate   = paidAt + THIRTY_DAYS_MS;
             if (!Array.isArray(student.paymentHistory)) student.paymentHistory = [];
             student.paymentHistory.push({
-                paidAt: Date.now(),
+                paidAt: paidAt,
                 amount: student.fee
             });
             saveData();
@@ -739,6 +899,7 @@
                     </div>
                 </td>
                 <td>
+                    <button class="edit-btn"   data-action="edit-student"   data-id="${escapeHtml(s.id)}">تعديل</button>
                     <button class="delete-btn" data-action="delete-student" data-id="${escapeHtml(s.id)}">حذف</button>
                 </td>
             </tr>
@@ -806,6 +967,7 @@
                 <td>${escapeHtml(e.job)}</td>
                 <td><span class="salary-badge">$${escapeHtml(e.salary)}</span></td>
                 <td>
+                    <button class="edit-btn"   data-action="edit-employee"   data-id="${escapeHtml(e.id)}">تعديل</button>
                     <button class="delete-btn" data-action="delete-employee" data-id="${escapeHtml(e.id)}">حذف</button>
                 </td>
             </tr>
@@ -892,6 +1054,7 @@
                     </div>
                 </td>
                 <td>
+                    <button class="edit-btn"   data-action="edit-student"   data-id="${escapeHtml(s.id)}">تعديل</button>
                     <button class="delete-btn" data-action="delete-student" data-id="${escapeHtml(s.id)}">حذف</button>
                 </td>
             </tr>
@@ -1482,6 +1645,8 @@
             const id = target.dataset.id;
             switch (action) {
                 case "paid":                markFeePaidById(id);                break;
+                case "edit-student":        openEditStudentModal(id);           break;
+                case "edit-employee":       openEditEmployeeModal(id);          break;
                 case "delete-student":      deleteStudentById(id);              break;
                 case "delete-employee":     deleteEmployeeById(id);             break;
                 // delete-intermediate قديم - الحذف يُعالَج عبر delete-student الآن
@@ -1507,6 +1672,10 @@
             if (e.key !== "Escape") return;
             if (activeProfileId) {
                 closeStudentProfile();
+            } else if (!$("editStudentModal").hidden) {
+                closeEditStudentModal();
+            } else if (!$("editEmployeeModal").hidden) {
+                closeEditEmployeeModal();
             } else if (!$("addStudentModal").hidden) {
                 closeAddStudentModal();
             }
@@ -1515,6 +1684,14 @@
         // الحفظ التلقائي للملاحظات + رفع الصور
         bindNotesAutoSave();
         bindPhotoUpload();
+
+        // تحديث شارة قيمة السلوك عند تحريك الشريط في نافذة التعديل
+        const behaviorSlider = $("editStudentBehavior");
+        if (behaviorSlider) {
+            behaviorSlider.addEventListener("input", e => {
+                _refreshEditBehaviorBadge(e.target.value);
+            });
+        }
     }
 
 
@@ -1543,6 +1720,12 @@
         // نافذة إضافة طالب
         openAddStudentModal,
         closeAddStudentModal,
+        openEditStudentModal,
+        closeEditStudentModal,
+        saveEditStudent,
+        openEditEmployeeModal,
+        closeEditEmployeeModal,
+        saveEditEmployee,
         openAddStudentModalForSection,
         __State: State
     });
